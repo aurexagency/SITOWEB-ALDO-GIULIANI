@@ -13,10 +13,88 @@ interface FormData {
   fonte: string;
 }
 
+// ── Sicurezza: limiti, whitelist, escape, rate limit ────────────────────────
+const MAX_BODY_BYTES = 10_000;
+const LIMITS = {
+  nome: 100,
+  email: 254, // RFC 5321
+  telefono: 30,
+  luogo: 100,
+  visione: 2000,
+} as const;
+
+// Devono restare allineati a SERVICES / SOURCES in PreventivoBrief.tsx
+const ALLOWED_SERVICES = ['Matrimoni', 'Portrait', 'Pet Photo', 'Sport', 'WildLife'];
+const ALLOWED_SOURCES = ['Instagram', 'Passaparola', 'Google', 'Altro'];
+
+const EMAIL_RE = /^[^\s@<>"'`;,()[\]\\]+@[^\s@<>"'`;,()[\]\\]+\.[^\s@<>"'`;,()[\]\\]{2,}$/;
+const PHONE_RE = /^[+0-9()\s.-]{5,30}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Escape HTML: ogni valore inserito nel template email passa da qui. */
+function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Rimuove i caratteri di controllo (CR/LF inclusi → niente header injection). */
+function clean(value: unknown, max: number, multiline = false): string {
+  if (typeof value !== 'string') return '';
+  const re = multiline ? /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g : /[\u0000-\u001F\u007F]/g;
+  return value.replace(re, ' ').trim().slice(0, max);
+}
+
+// Rate limit in memoria: best-effort per istanza serverless (non condiviso tra
+// istanze). Per una protezione forte usare Vercel Firewall / BotID.
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_MAX = 3;
+const hits = new Map<string, number[]>();
+
+function rateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (hits.get(ip) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= RATE_MAX) {
+    hits.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  hits.set(ip, recent);
+  if (hits.size > 5000) {
+    for (const [k, v] of hits) {
+      if (v.every((t) => now - t >= RATE_WINDOW_MS)) hits.delete(k);
+    }
+  }
+  return false;
+}
+
+function clientIp(req: NextRequest): string {
+  return (
+    req.headers.get('x-real-ip') ||
+    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
+
+/** Accetta solo richieste provenienti dallo stesso host (anti-CSRF / uso da terzi). */
+function sameOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return false;
+  try {
+    return new URL(origin).host === req.nextUrl.host;
+  } catch {
+    return false;
+  }
+}
+
 // ── Helper: formatta la data in italiano ────────────────────────────────────
 function formatData(iso: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('it-IT', {
     day: '2-digit',
     month: 'long',
@@ -24,8 +102,9 @@ function formatData(iso: string): string {
   });
 }
 
-// ── Template HTML email ──────────────────────────────────────────────────────
+// ── Template HTML email (tutti i valori utente passano da esc()) ────────────
 function buildHtml(f: FormData): string {
+  const firstName = f.nome.split(' ')[0];
   return `
 <!DOCTYPE html>
 <html lang="it">
@@ -59,17 +138,17 @@ function buildHtml(f: FormData): string {
 
               <!-- Servizio badge -->
               <p style="display:inline-block;margin:0 0 32px;padding:6px 16px;border:1px solid #C5A059;font-size:10px;letter-spacing:0.4em;text-transform:uppercase;color:#C5A059;">
-                ${f.servizio || 'Non specificato'}
+                ${esc(f.servizio) || 'Non specificato'}
               </p>
 
               <!-- Dati principali -->
               <table width="100%" cellpadding="0" cellspacing="0">
-                ${row('Nome e Cognome', f.nome)}
-                ${row('Email', `<a href="mailto:${f.email}" style="color:#C5A059;text-decoration:none;">${f.email}</a>`)}
-                ${f.telefono ? row('Telefono', `<a href="tel:${f.telefono}" style="color:#C5A059;text-decoration:none;">${f.telefono}</a>`) : ''}
-                ${f.data ? row('Data Evento', formatData(f.data)) : ''}
-                ${f.luogo ? row('Luogo / Città', f.luogo) : ''}
-                ${f.fonte ? row('Come ci ha conosciuto', f.fonte) : ''}
+                ${row('Nome e Cognome', esc(f.nome))}
+                ${row('Email', `<a href="mailto:${esc(f.email)}" style="color:#C5A059;text-decoration:none;">${esc(f.email)}</a>`)}
+                ${f.telefono ? row('Telefono', `<a href="tel:${esc(f.telefono.replace(/[^+0-9]/g, ''))}" style="color:#C5A059;text-decoration:none;">${esc(f.telefono)}</a>`) : ''}
+                ${f.data ? row('Data Evento', esc(formatData(f.data))) : ''}
+                ${f.luogo ? row('Luogo / Città', esc(f.luogo)) : ''}
+                ${f.fonte ? row('Come ci ha conosciuto', esc(f.fonte)) : ''}
               </table>
 
               <!-- Visione narrativa -->
@@ -79,15 +158,15 @@ function buildHtml(f: FormData): string {
                   Visione Narrativa
                 </p>
                 <p style="margin:0;font-size:14px;line-height:1.8;color:#ffffff99;font-style:italic;">
-                  "${f.visione}"
+                  "${esc(f.visione).replace(/\n/g, '<br />')}"
                 </p>
               </div>` : ''}
 
               <!-- CTA risposta -->
               <div style="margin-top:40px;text-align:center;">
-                <a href="mailto:${f.email}?subject=Re:%20Richiesta%20Preventivo%20${encodeURIComponent(f.servizio)}&body=Ciao%20${encodeURIComponent(f.nome.split(' ')[0])}%2C"
+                <a href="mailto:${esc(f.email)}?subject=Re:%20Richiesta%20Preventivo%20${encodeURIComponent(f.servizio)}&amp;body=Ciao%20${encodeURIComponent(firstName)}%2C"
                    style="display:inline-block;padding:14px 32px;border:1px solid #C5A059;color:#C5A059;font-size:10px;letter-spacing:0.4em;text-transform:uppercase;text-decoration:none;">
-                  Rispondi a ${f.nome.split(' ')[0]}
+                  Rispondi a ${esc(firstName)}
                 </a>
               </div>
             </td>
@@ -126,52 +205,104 @@ function row(label: string, value: string): string {
 
 // ── API Route Handler ────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  // Validazione variabili d'ambiente
+  // 1. Solo richieste dal nostro stesso sito
+  if (!sameOrigin(req)) {
+    return NextResponse.json({ error: 'Richiesta non consentita.' }, { status: 403 });
+  }
+
+  // 2. Rate limit per IP
+  if (rateLimited(clientIp(req))) {
+    return NextResponse.json(
+      { error: 'Troppe richieste. Riprova tra qualche minuto.' },
+      { status: 429, headers: { 'Retry-After': String(RATE_WINDOW_MS / 1000) } }
+    );
+  }
+
+  // 3. Validazione variabili d'ambiente
   const gmailUser = process.env.GMAIL_USER;
   const gmailPass = process.env.GMAIL_APP_PASSWORD;
   const contactEmail = process.env.CONTACT_EMAIL;
 
   if (!gmailUser || !gmailPass || !contactEmail) {
-    console.error('[preventivo/route] Variabili d\'ambiente mancanti');
+    console.error("[preventivo/route] Variabili d'ambiente mancanti");
     return NextResponse.json(
-      { error: 'Configurazione server incompleta. Contattare l\'amministratore.' },
+      { error: "Configurazione server incompleta. Contattare l'amministratore." },
       { status: 500 }
     );
   }
 
-  // Parsing body
-  let formData: FormData;
+  // 4. Parsing body con limite di dimensione
+  let raw: Record<string, unknown>;
   try {
-    formData = await req.json();
+    const text = await req.text();
+    if (text.length > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: 'Richiesta troppo grande.' }, { status: 413 });
+    }
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('shape');
+    raw = parsed as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: 'Dati non validi.' }, { status: 400 });
   }
 
-  // Validazione campi obbligatori
-  if (!formData.nome?.trim() || !formData.email?.trim() || !formData.servizio?.trim()) {
+  // 5. Honeypot anti-bot: il campo "sito" è nascosto agli utenti reali.
+  //    Se compilato fingiamo successo senza inviare nulla.
+  if (typeof raw.sito === 'string' && raw.sito.trim() !== '') {
+    return NextResponse.json({ ok: true });
+  }
+
+  // 6. Sanificazione + validazione (whitelist, non blacklist)
+  const formData: FormData = {
+    nome: clean(raw.nome, LIMITS.nome),
+    email: clean(raw.email, LIMITS.email),
+    telefono: clean(raw.telefono, LIMITS.telefono),
+    servizio: clean(raw.servizio, 30),
+    data: clean(raw.data, 10),
+    luogo: clean(raw.luogo, LIMITS.luogo),
+    visione: clean(raw.visione, LIMITS.visione, true),
+    fonte: clean(raw.fonte, 30),
+  };
+
+  if (!formData.nome || !formData.email || !formData.servizio) {
     return NextResponse.json(
       { error: 'Campi obbligatori mancanti (nome, email, servizio).' },
       { status: 400 }
     );
   }
+  if (!EMAIL_RE.test(formData.email)) {
+    return NextResponse.json({ error: 'Indirizzo email non valido.' }, { status: 400 });
+  }
+  if (!ALLOWED_SERVICES.includes(formData.servizio)) {
+    return NextResponse.json({ error: 'Servizio non valido.' }, { status: 400 });
+  }
+  if (formData.telefono && !PHONE_RE.test(formData.telefono)) {
+    return NextResponse.json({ error: 'Numero di telefono non valido.' }, { status: 400 });
+  }
+  if (formData.data && (!DATE_RE.test(formData.data) || Number.isNaN(new Date(formData.data).getTime()))) {
+    return NextResponse.json({ error: 'Data non valida.' }, { status: 400 });
+  }
+  if (formData.fonte && !ALLOWED_SOURCES.includes(formData.fonte)) {
+    return NextResponse.json({ error: 'Valore non valido.' }, { status: 400 });
+  }
 
-  // Configurazione trasporto SMTP
+  // 7. Configurazione trasporto SMTP
   const transporter = nodemailer.createTransport({
     host: 'smtp.gmail.com',
     port: 587,
     secure: false, // STARTTLS
+    requireTLS: true,
     auth: {
       user: gmailUser,
       pass: gmailPass,
     },
   });
 
-  // Invio email
+  // 8. Invio email
   try {
     await transporter.sendMail({
       from: `"Aldo Giuliani Photography — Sito Web" <${gmailUser}>`,
       to: contactEmail,
-      replyTo: formData.email,
+      replyTo: { name: formData.nome.replace(/["<>\\]/g, ''), address: formData.email },
       subject: `📸 Nuova richiesta: ${formData.servizio} — ${formData.nome}`,
       html: buildHtml(formData),
       text: [

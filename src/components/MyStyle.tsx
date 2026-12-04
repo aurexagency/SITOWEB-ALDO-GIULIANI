@@ -48,12 +48,13 @@ export const MyStyle: React.FC = () => {
           <div className="flex flex-col-reverse md:flex-row items-center justify-between gap-12 md:gap-16">
             <div 
               className="md:w-1/2 relative h-[60vh] md:h-[80vh] w-full cursor-pointer group overflow-hidden"
-              onClick={() => setSelectedImage("/Home/Il%20mio%20stile/Leone.jpg")}
+              onClick={() => setSelectedImage("/Home/Il%20mio%20stile/Leone%202.avif")}
             >
               <Image
-                src="/Home/Il%20mio%20stile/Leone.jpg"
+                src="/Home/Il%20mio%20stile/Leone%202.avif"
                 alt="Reportage style photography"
                 fill
+                unoptimized={true}
                 className="object-cover transition-all duration-1000"
                 sizes="(max-width: 768px) 100vw, 50vw"
               />

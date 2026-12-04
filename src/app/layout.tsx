@@ -15,10 +15,43 @@ const playfair = Playfair_Display({
   display: 'swap',
 });
 
+const SITE_URL = "https://aldogiuliani.it";
+const SITE_TITLE = "Aldo Giuliani Photography | Luxury Wedding & Reportage";
+const SITE_DESCRIPTION =
+  "Servizi fotografici di lusso per matrimoni ed eventi. Lo stile inconfondibile di Aldo Giuliani tra reportage e alta moda.";
+
 export const metadata: Metadata = {
-  title: "Aldo Giuliani Photography | Luxury Wedding & Reportage",
-  description: "Servizi fotografici di lusso per matrimoni ed eventi. Lo stile inconfondibile di Aldo Giuliani tra reportage e alta moda.",
+  // Base per risolvere gli URL relativi di canonical / Open Graph
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   keywords: "fotografo matrimoni, luxury wedding, reportage, Aldo Giuliani, fotografia di lusso",
+  // Le pagine che non definiscono un proprio canonical ereditano "/" solo per
+  // la home; le altre rotte lo dichiarano nel proprio metadata.
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "it_IT",
+    url: SITE_URL,
+    siteName: "Aldo Giuliani Photography",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Aldo Giuliani Photography – reportage matrimoniale in bianco e nero",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/og-image.jpg"],
+  },
+  robots: { index: true, follow: true },
 };
 
 import { Navbar } from "@/components/Navbar";

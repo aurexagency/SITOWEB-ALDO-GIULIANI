@@ -4,11 +4,11 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 const SERVICES = [ 
-  { name: 'Matrimoni', href: '/servizi/matrimoni', image: '/Home/Servizi/Matrimoni.jpg', label: 'Il giorno più bello' }, 
-  { name: 'Portrait', href: '/servizi/moda', image: '/Home/Servizi/Portrait.jpg', label: 'La tua essenza' }, 
-  { name: 'Pet Photo', href: '/servizi/petphoto', image: '/Home/Servizi/Pet Photo.jpg', label: 'Anime autentiche' }, 
-  { name: 'Sport', href: '/servizi/sport', image: '/Home/Servizi/Sport.jpg', label: "L'istante perfetto" }, 
-  { name: 'WildLife', href: '/servizi/wildlife', image: '/Home/Servizi/WildLife.jpg', label: 'La natura selvaggia' }, 
+  { name: 'Matrimoni', href: '/servizi/matrimoni', image: '/Home/Servizi/Matrimoni.avif', label: 'Il giorno più bello' }, 
+  { name: 'Portrait', href: '/servizi/moda', image: '/Home/Servizi/Portrait.avif', label: 'La tua essenza' }, 
+  { name: 'Pet Photo', href: '/servizi/petphoto', image: '/Home/Servizi/Pet-Photo.avif', label: 'Anime autentiche' }, 
+  { name: 'Sport', href: '/servizi/sport', image: '/Home/Servizi/Sport.avif', label: "L'istante perfetto" }, 
+  { name: 'WildLife', href: '/servizi/wildlife', image: '/Home/Servizi/WildLife.avif', label: 'La natura selvaggia' }, 
 ];
 
 // Duplichiamo le card per creare il loop seamless
@@ -134,6 +134,7 @@ export const ServicesScroll: React.FC = () => {
                 src={service.image}
                 alt={service.name}
                 fill
+                unoptimized={service.image.endsWith('.avif')}
                 sizes="(max-width: 768px) 280px, 400px"
                 className="object-cover transition-transform duration-[1200ms] ease-out group-hover:scale-105 pointer-events-none"
                 draggable={false}

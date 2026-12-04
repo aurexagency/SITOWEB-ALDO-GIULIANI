@@ -38,6 +38,7 @@ export function PreventivoBrief() {
     luogo: '',
     visione: '',
     fonte: '',
+    sito: '', // honeypot anti-bot: deve restare vuoto
   });
 
   useEffect(() => {
@@ -184,6 +185,20 @@ export function PreventivoBrief() {
       <section className="bg-[#1A1A1A] py-20 px-6 max-w-2xl mx-auto">
         <form onSubmit={handleSubmit} className="flex flex-col gap-12">
 
+          {/* Honeypot anti-bot: invisibile e fuori dal flusso per gli utenti reali */}
+          <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+            <label htmlFor="sito">Non compilare questo campo</label>
+            <input
+              type="text"
+              id="sito"
+              name="sito"
+              tabIndex={-1}
+              autoComplete="off"
+              value={formData.sito}
+              onChange={handleChange}
+            />
+          </div>
+
           {/* Row 1: Nome + Email */}
           <div
             className={`grid grid-cols-1 md:grid-cols-2 gap-10 transition-all duration-[1000ms] delay-[400ms] ${
@@ -199,6 +214,8 @@ export function PreventivoBrief() {
                 id="nome"
                 name="nome"
                 required
+                maxLength={100}
+                autoComplete="name"
                 value={formData.nome}
                 onChange={handleChange}
                 placeholder="Mario Rossi"
@@ -214,6 +231,8 @@ export function PreventivoBrief() {
                 id="email"
                 name="email"
                 required
+                maxLength={254}
+                autoComplete="email"
                 value={formData.email}
                 onChange={handleChange}
                 placeholder="mario@example.com"
@@ -234,6 +253,8 @@ export function PreventivoBrief() {
                 type="tel"
                 id="telefono"
                 name="telefono"
+                maxLength={30}
+                autoComplete="tel"
                 value={formData.telefono}
                 onChange={handleChange}
                 placeholder="+39 333 000 0000"
@@ -289,6 +310,7 @@ export function PreventivoBrief() {
                 type="text"
                 id="luogo"
                 name="luogo"
+                maxLength={100}
                 value={formData.luogo}
                 onChange={handleChange}
                 placeholder="Roma, Italia"
@@ -308,6 +330,7 @@ export function PreventivoBrief() {
               id="visione"
               name="visione"
               rows={5}
+              maxLength={2000}
               value={formData.visione}
               onChange={handleChange}
               placeholder="Descrivi il tuo progetto, le emozioni che vuoi catturare, i dettagli che contano per te…"

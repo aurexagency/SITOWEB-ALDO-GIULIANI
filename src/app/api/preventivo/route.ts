@@ -28,7 +28,10 @@ const ALLOWED_SERVICES = ['Matrimoni', 'Portrait', 'Pet Photo', 'Sport', 'WildLi
 const ALLOWED_SOURCES = ['Instagram', 'Passaparola', 'Google', 'Altro'];
 
 const EMAIL_RE = /^[^\s@<>"'`;,()[\]\\]+@[^\s@<>"'`;,()[\]\\]+\.[^\s@<>"'`;,()[\]\\]{2,}$/;
-const PHONE_RE = /^[+0-9()\s.-]{5,30}$/;
+// Telefono: testo libero (già senza caratteri di controllo e già escapato nel
+// template), ma deve contenere almeno 5 cifre. Così "+39 333 000 0000 (WhatsApp)"
+// o "333 1234567 int. 5" sono accettati.
+const MIN_PHONE_DIGITS = 5;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Escape HTML: ogni valore inserito nel template email passa da qui. */
@@ -275,7 +278,7 @@ export async function POST(req: NextRequest) {
   if (!ALLOWED_SERVICES.includes(formData.servizio)) {
     return NextResponse.json({ error: 'Servizio non valido.' }, { status: 400 });
   }
-  if (formData.telefono && !PHONE_RE.test(formData.telefono)) {
+  if (formData.telefono && formData.telefono.replace(/\D/g, '').length < MIN_PHONE_DIGITS) {
     return NextResponse.json({ error: 'Numero di telefono non valido.' }, { status: 400 });
   }
   if (formData.data && (!DATE_RE.test(formData.data) || Number.isNaN(new Date(formData.data).getTime()))) {

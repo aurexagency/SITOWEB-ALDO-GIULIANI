@@ -30,6 +30,17 @@ export const Navbar = () => {
     };
   }, []);
 
+  // Pagine senza hero con [data-nav-transparent] (es. /preventivo): l'observer
+  // qui sopra non ha nulla da osservare, quindi la barra non cambierebbe mai
+  // e logo/hamburger finirebbero sopra il testo dei campi mentre si scorre.
+  // Fallback basato sullo scroll.
+  useEffect(() => {
+    if (document.querySelector('[data-nav-transparent="true"]')) return;
+    const onScroll = () => setIsScrolled(window.scrollY > 24);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [pathname]);
+
   // Prevent scrolling when mobile menu is open
   useEffect(() => {
     if (isMenuOpen) {
@@ -54,10 +65,16 @@ export const Navbar = () => {
   ];
 
   // La navbar è SEMPRE trasparente — solo il blur e il gradiente cambiano leggermente
+  // Su /preventivo (sfondo scuro, contenuto che scorre sotto la barra) serve
+  // uno sfondo pieno dopo lo scroll, altrimenti il testo dei campi si
+  // sovrappone al logo.
+  const solidWhenScrolled = pathname === '/preventivo';
   const navBgClass = isMenuOpen
     ? 'bg-transparent py-4'
     : isScrolled
-      ? 'bg-black/10 backdrop-blur-md py-4'
+      ? solidWhenScrolled
+        ? 'bg-[#1A1A1A]/90 backdrop-blur-md py-4'
+        : 'bg-black/10 backdrop-blur-md py-4'
       : 'bg-transparent py-6';
 
   // Testo: bianco con forte drop-shadow per massima leggibilità su qualsiasi sfondo

@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+// DEV ONLY (break-ui): fixture worst-case + toggle, mai usati in production.
+import { getDevState } from './preventivo.fixtures';
+import { DevDataToggle } from './DevDataToggle';
 
 const SERVICE_MAP: Record<string, string> = {
   matrimoni: 'Matrimoni',
@@ -14,6 +17,17 @@ const SERVICE_MAP: Record<string, string> = {
 
 const SERVICES = ['Matrimoni', 'Portrait', 'Pet Photo', 'Sport', 'WildLife'];
 const SOURCES = ['Instagram', 'Passaparola', 'Google', 'Altro'];
+
+const GENERIC_ERROR =
+  'Impossibile inviare il messaggio. Riprova tra qualche istante o scrivimi direttamente.';
+const VISIONE_MAX = 2000;
+
+/** Fa crescere una textarea col contenuto, fino a maxPx (poi scorre dentro). */
+function autoGrow(el: HTMLTextAreaElement | null, maxPx: number) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
+}
 
 const inputClass =
   'w-full bg-[#1A1A1A] border-b border-white/15 focus:border-[var(--champagne)] text-white placeholder:text-white/25 py-3 outline-none transition-all duration-500 font-light tracking-wide text-sm';
@@ -28,18 +42,23 @@ export function PreventivoBrief() {
   const [animate, setAnimate] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
-    nome: '',
-    email: '',
-    telefono: '',
-    servizio: '',
-    data: '',
-    luogo: '',
-    visione: '',
-    fonte: '',
-    sito: '', // honeypot anti-bot: deve restare vuoto
-  });
+  // DEV ONLY: `?data=worst|error` precarica i dati worst-case (break-ui).
+  const IS_DEV = process.env.NODE_ENV !== 'production';
+  const [devState] = useState(() => (IS_DEV ? getDevState(searchParams.get('data')) : null));
+  const [submitError, setSubmitError] = useState<string | null>(devState?.submitError ?? null);
+  const [formData, setFormData] = useState(
+    devState?.formData ?? {
+      nome: '',
+      email: '',
+      telefono: '',
+      servizio: '',
+      data: '',
+      luogo: '',
+      visione: '',
+      fonte: '',
+      sito: '', // honeypot anti-bot: deve restare vuoto
+    }
+  );
 
   useEffect(() => {
     // Force the body (which is white by default) to be dark on this page
@@ -59,6 +78,19 @@ export function PreventivoBrief() {
     };
   }, [searchParams]);
 
+  // Textarea che crescono col contenuto (luogo: fino a 3 righe, visione: fino a ~22rem)
+  const luogoRef = useRef<HTMLTextAreaElement>(null);
+  const visioneRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const grow = () => {
+      autoGrow(luogoRef.current, 96);
+      autoGrow(visioneRef.current, 352);
+    };
+    grow();
+    window.addEventListener('resize', grow);
+    return () => window.removeEventListener('resize', grow);
+  }, [formData.luogo, formData.visione, submitted]);
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
@@ -70,6 +102,10 @@ export function PreventivoBrief() {
     setIsLoading(true);
     setSubmitError(null);
 
+    // L'utente vede SOLO testi italiani nostri: mai messaggi tecnici del
+    // browser (es. «Unexpected token '<'…» se un proxy risponde con HTML,
+    // oppure «Failed to fetch» se manca la rete).
+    let message = GENERIC_ERROR;
     try {
       const res = await fetch('/api/preventivo', {
         method: 'POST',
@@ -77,22 +113,21 @@ export function PreventivoBrief() {
         body: JSON.stringify(formData),
       });
 
-      const json = await res.json();
+      const json: { ok?: boolean; error?: unknown } | null = await res
+        .json()
+        .catch(() => null);
 
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'Errore sconosciuto.');
+      if (res.ok && json?.ok) {
+        setSubmitted(true);
+        return;
       }
-
-      setSubmitted(true);
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : 'Impossibile inviare il messaggio. Riprova tra qualche istante.'
-      );
+      if (typeof json?.error === 'string' && json.error) message = json.error;
+    } catch {
+      // errore di rete: resta il messaggio generico
     } finally {
       setIsLoading(false);
     }
+    setSubmitError(message);
   };
 
   /* ─────────────────────────────────────────────────────── Confirmation */
@@ -233,6 +268,8 @@ export function PreventivoBrief() {
                 required
                 maxLength={254}
                 autoComplete="email"
+                pattern="[^\s@]+@[^\s@]+\.[^\s@]{2,}"
+                title="Inserisci un indirizzo email completo, ad esempio mario@example.com"
                 value={formData.email}
                 onChange={handleChange}
                 placeholder="mario@example.com"
@@ -306,15 +343,21 @@ export function PreventivoBrief() {
             </div>
             <div>
               <label htmlFor="luogo" className={labelClass}>Luogo / Città</label>
-              <input
-                type="text"
+              {/* Textarea a 1 riga che cresce: un luogo lungo resta leggibile per intero.
+                  Invio disattivato per mantenerlo un campo a riga singola. */}
+              <textarea
                 id="luogo"
                 name="luogo"
+                ref={luogoRef}
+                rows={1}
                 maxLength={100}
                 value={formData.luogo}
                 onChange={handleChange}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault();
+                }}
                 placeholder="Roma, Italia"
-                className={inputClass}
+                className={`${inputClass} block resize-none overflow-hidden`}
               />
             </div>
           </div>
@@ -329,13 +372,27 @@ export function PreventivoBrief() {
             <textarea
               id="visione"
               name="visione"
+              ref={visioneRef}
               rows={5}
-              maxLength={2000}
+              maxLength={VISIONE_MAX}
               value={formData.visione}
               onChange={handleChange}
               placeholder="Descrivi il tuo progetto, le emozioni che vuoi catturare, i dettagli che contano per te…"
-              className="w-full bg-[#1A1A1A] resize-none border border-white/10 focus:border-[var(--champagne)] text-white placeholder:text-white/25 px-4 py-4 outline-none transition-all duration-500 font-light tracking-wide text-sm"
+              className="w-full bg-[#1A1A1A] resize-none overflow-y-auto border border-white/10 focus:border-[var(--champagne)] text-white placeholder:text-white/25 px-4 py-4 outline-none transition-all duration-500 font-light tracking-wide text-sm"
             />
+            {/* Contatore: compare vicino al limite, così il testo non viene tagliato in silenzio */}
+            {formData.visione.length >= VISIONE_MAX * 0.75 && (
+              <p
+                aria-live="polite"
+                className={`mt-2 text-right text-[11px] tracking-[0.15em] tabular-nums font-light ${
+                  formData.visione.length >= VISIONE_MAX
+                    ? 'text-[var(--champagne)]'
+                    : 'text-white/45'
+                }`}
+              >
+                {formData.visione.length} / {VISIONE_MAX}
+              </p>
+            )}
           </div>
 
           {/* Come ci hai conosciuto – radio pills */}
@@ -429,7 +486,10 @@ export function PreventivoBrief() {
 
             {/* Messaggio di errore */}
             {submitError && (
-              <p className="mt-5 text-[10px] tracking-[0.2em] text-red-400/80 font-light max-w-sm mx-auto leading-relaxed">
+              <p
+                role="alert"
+                className="mt-5 text-[13px] tracking-[0.05em] text-red-300 font-normal max-w-sm mx-auto leading-relaxed"
+              >
                 ✦ {submitError}
               </p>
             )}
@@ -444,6 +504,7 @@ export function PreventivoBrief() {
 
         </form>
       </section>
+      {IS_DEV && <DevDataToggle />}
     </main>
   );
 }
